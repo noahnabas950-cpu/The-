@@ -1,0 +1,1102 @@
+-- FZX BLOX Quest Hub v4.1 (compact)
+-- Flight Trial | UGC Claim | Obby | Claim Gift | Scavenger
+-- Dashboard + queue, progress bars, stop buttons, log, glow border
+-- Made by FZX BLOX
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+local TS = game:GetService("TweenService")
+local RunS = game:GetService("RunService")
+local VU = game:GetService("VirtualUser")
+local Stats = game:GetService("Stats")
+local player = Players.LocalPlayer
+
+local parentGui = (gethui and gethui()) or game:GetService("CoreGui")
+pcall(function()
+for _, n in ipairs({ "FZXTrialGUI", "FZXHubGUI", "FZXHubV3", "FZXHubV4" }) do
+local o = parentGui:FindFirstChild(n)
+if o then o:Destroy() end
+end
+end)
+
+player.Idled:Connect(function()
+VU:CaptureController()
+VU:ClickButton2(Vector2.new())
+end)
+if hookmetamethod and getnamecallmethod and newcclosure then
+local old
+old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+if self == player and getnamecallmethod():lower() == "kick" then return end
+return old(self, ...)
+end))
+end
+
+local showErrorRef = function(where, err)
+warn("FZX ERROR [" .. tostring(where) .. "]: " .. tostring(err))
+end
+
+local function runHub()
+local log = function(m) print("FZX:", m) end
+local notify = function() end
+
+---------------------------------------------------------------------
+-- MOVEMENT HELPERS
+---------------------------------------------------------------------
+local function wait2(a, b) task.wait(a + math.random() * (b - a)) end
+
+local function getHRP()
+local c = player.Character or player.CharacterAdded:Wait()
+return c:WaitForChild("HumanoidRootPart")
+end
+
+local function getCF(o)
+if o:IsA("BasePart") then return o.CFrame end
+if o:IsA("Model") then return o:GetPivot() end
+end
+
+local function tpTo(o)
+local cf = getCF(o)
+if not cf then return end
+local hrp = getHRP()
+local t = math.clamp((hrp.Position - cf.Position).Magnitude / 250, 0.15, 1.2)
+local tw = TS:Create(hrp, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = cf + Vector3.new(0, 3, 0) })
+tw:Play()
+tw.Completed:Wait()
+end
+
+local function goTo(o, up)
+local cf = getCF(o)
+if not cf then return end
+local hrp = getHRP()
+hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.AssemblyAngularVelocity = Vector3.zero
+hrp.CFrame = cf + Vector3.new(0, up or 0, 0)
+end
+
+local function touch(hrp, p)
+pcall(function()
+firetouchinterest(hrp, p, 0)
+task.wait()
+firetouchinterest(hrp, p, 1)
+end)
+end
+
+local function trigger(o)
+local hrp = getHRP()
+local list = { o }
+for _, d in ipairs(o:GetDescendants()) do table.insert(list, d) end
+for _, v in ipairs(list) do
+if v:IsA("ProximityPrompt") then
+pcall(fireproximityprompt, v)
+elseif v:IsA("BasePart") then
+touch(hrp, v)
+end
+end
+end
+
+local function partsOf(o)
+local t = {}
+if o:IsA("BasePart") then table.insert(t, o) end
+for _, d in ipairs(o:GetDescendants()) do
+if d:IsA("BasePart") then table.insert(t, d) end
+end
+return t
+end
+
+---------------------------------------------------------------------
+-- QUEST 1: FLIGHT TRIAL
+---------------------------------------------------------------------
+local waypoints = {
+function() return workspace.Floor7["Tower 23 (Snapped)"]["Section 1"]:GetChildren()[19] end,
+function() return workspace.Floor17["Section 1"]:GetChildren()[67] end,
+function() return workspace.Floor27["Section 1"]:GetChildren()[155] end,
+function() return workspace.Floor32["Section 1"]:GetChildren()[20] end,
+function() return workspace.Floor47["Section 1"]:GetChildren()[53] end,
+function() return workspace.Floor37["Section 1"]:GetChildren()[37] end,
+function() return workspace.Floor45["Tower 23 (Snapped)"]["Section 1"]:GetChildren()[100] end,
+function() return workspace.Floor55["Section 1"]:GetChildren()[58] end,
+}
+
+local function resolve(getter)
+for _ = 1, 10 do
+local ok, v = pcall(getter)
+if ok and v then return v end
+task.wait(0.5)
+end
+end
+
+local function runFlight(ctx)
+local total, step = #waypoints + 16, 0
+local function adv(t)
+step = step + 1
+ctx.progress(step, total)
+ctx.status(t)
+end
+
+for i, g in ipairs(waypoints) do
+if ctx.stopped() then return end
+adv("Going to point " .. i .. " / " .. #waypoints)
+local spot = resolve(g)
+if spot then
+tpTo(spot)
+wait2(0.8, 1.3)
+else
+ctx.log("point " .. i .. " not found, skipping", "warn")
+end
+end
+
+if ctx.stopped() then return end
+adv("Starting trial...")
+local trial = workspace:WaitForChild("ActivitiesTest"):WaitForChild("FlightTrial")
+local sp = trial:WaitForChild("FlightTrialStart")
+tpTo(sp)
+wait2(0.4, 0.7)
+trigger(sp)
+wait2(0.8, 1.3)
+
+local rings = trial:WaitForChild("FlightRings", 10)
+local remote = RS:WaitForChild("Remotes"):WaitForChild("FlightRingPassed")
+
+for i = 1, 14 do
+if ctx.stopped() then return end
+adv("Ring " .. i .. " / 14")
+local ring = rings:WaitForChild("FlightRing" .. i, 5)
+if ring then
+for _ = 1, 8 do goTo(ring) task.wait() end
+local hrp = getHRP()
+for _, p in ipairs(partsOf(ring)) do touch(hrp, p) end
+remote:FireServer(ring)
+ctx.log("passed ring " .. i)
+wait2(0.3, 0.6)
+else
+ctx.log("FlightRing" .. i .. " not found", "warn")
+end
+end
+
+if ctx.stopped() then return end
+adv("Finishing trial...")
+local fin = trial:WaitForChild("FlightTrialFinish")
+tpTo(fin)
+wait2(0.3, 0.5)
+trigger(fin)
+ctx.status("Flight trial finished!")
+end
+
+---------------------------------------------------------------------
+-- QUEST 2: UGC PEDESTALS
+---------------------------------------------------------------------
+local function runUGC(ctx)
+local folder = workspace:FindFirstChild("UGCPedestals")
+if not folder then ctx.status("UGCPedestals not found") return end
+
+local origin = getHRP().CFrame
+local list = folder:GetChildren()
+local claimed = 0
+
+for i, ped in ipairs(list) do
+if ctx.stopped() then break end
+ctx.progress(i - 1, #list)
+ctx.status("Checking " .. ped.Name)
+
+local chk = ped:FindFirstChild("CheckRemote")
+if chk and chk:IsA("RemoteFunction") then
+local ok, res = pcall(function() return chk:InvokeServer() end)
+ctx.log("check " .. ped.Name .. " -> " .. tostring(ok) .. ", " .. tostring(res))
+end
+
+local prompt
+for _, d in ipairs(ped:GetDescendants()) do
+if d:IsA("ProximityPrompt") then prompt = d break end
+end
+
+if prompt then
+local txt = (prompt.ActionText or ""):lower()
+ctx.log(ped.Name .. " prompt: Enabled=" .. tostring(prompt.Enabled) .. ", Text=" .. tostring(prompt.ActionText))
+if prompt.Enabled and txt:find("claim") then
+ctx.status("Claiming " .. ped.Name)
+for _ = 1, 6 do goTo(ped, 3) task.wait() end
+pcall(function() prompt.HoldDuration = 0 end)
+task.wait(0.2)
+pcall(fireproximityprompt, prompt)
+claimed = claimed + 1
+wait2(0.6, 1.0)
+end
+else
+ctx.log("no prompt on " .. ped.Name, "warn")
+end
+end
+
+pcall(function() getHRP().CFrame = origin end)
+ctx.progress(#list, #list)
+ctx.status("Claimed " .. claimed .. " / " .. #list .. " pedestals")
+end
+
+---------------------------------------------------------------------
+-- QUEST 3: OBBY
+---------------------------------------------------------------------
+local function runObby(ctx)
+local act = workspace:WaitForChild("ActivitiesTest")
+local names = { "ObbyStart", "Checkpoint1", "Checkpoint2", "Checkpoint3", "ObbyFinish" }
+
+for i, n in ipairs(names) do
+if ctx.stopped() then return end
+local o = act:WaitForChild(n, 10)
+if not o then
+ctx.log(n .. " not found", "err")
+ctx.status(n .. " not found (see Log)")
+return
+end
+ctx.progress(i - 1, #names)
+ctx.status("Obby " .. i .. " / " .. #names .. ": " .. n)
+for _ = 1, 6 do goTo(o, 3) task.wait() end
+trigger(o)
+ctx.log("hit " .. n)
+wait2(0.7, 1.1)
+end
+
+ctx.progress(#names, #names)
+ctx.status("Obby finished!")
+end
+
+---------------------------------------------------------------------
+-- QUEST 4: CLAIM GIFT
+---------------------------------------------------------------------
+local function runGift(ctx)
+local origin = getHRP().CFrame
+local hub = workspace:FindFirstChild("HubLever")
+local brick = hub and hub:FindFirstChild("BrickA")
+
+if brick then
+ctx.status("Going to HubLever.BrickA...")
+for _ = 1, 6 do goTo(brick, 3) task.wait() end
+wait2(0.6, 1.0)
+
+-- press everything there: touch the brick and fire every prompt in HubLever
+ctx.status("Pressing HubLever...")
+trigger(brick)
+for _, d in ipairs(hub:GetDescendants()) do
+if d:IsA("ProximityPrompt") then
+pcall(function() d.HoldDuration = 0 end)
+pcall(fireproximityprompt, d)
+ctx.log("pressed prompt " .. d:GetFullName())
+wait2(0.3, 0.5)
+end
+end
+wait2(0.5, 0.9)
+else
+ctx.log("HubLever.BrickA not found, claiming from here", "warn")
+end
+
+local remote = RS:WaitForChild("Remotes"):WaitForChild("RequestAsset")
+local ok, res
+for try = 1, 5 do
+if ctx.stopped() then break end
+ctx.status("Claiming gift (try " .. try .. " / 5)...")
+ctx.progress(try - 1, 5)
+if brick then goTo(brick, 3) end
+ok, res = pcall(function() return remote:InvokeServer("Sounds", "ClaimGift") end)
+ctx.log("gift try " .. try .. " -> " .. tostring(ok) .. ", " .. tostring(res))
+if ok and res ~= false then break end
+wait2(1.2, 1.8)
+end
+
+if brick then pcall(function() getHRP().CFrame = origin end) end
+
+if ok and res ~= false then
+ctx.setDelay(3600)
+ctx.status("Gift claimed! Next claim in 1 hour")
+else
+ctx.setDelay(60)
+ctx.setQuiet()
+ctx.status("Not ready yet, retrying in 1 min")
+if not ok then error(res) end
+end
+end
+
+---------------------------------------------------------------------
+-- QUEST 5: SCAVENGER HUNT
+---------------------------------------------------------------------
+local function trophyPrompt(item)
+local trophy = item:FindFirstChild("Trophy")
+local p = trophy and trophy:FindFirstChild("ScavengerPrompt")
+if not p then
+for _, d in ipairs(item:GetDescendants()) do
+if d:IsA("ProximityPrompt") then return d, trophy end
+end
+end
+return p, trophy
+end
+
+local function runScavenger(ctx)
+local hunt = workspace:WaitForChild("ActivitiesTest"):WaitForChild("ScavengerHunt", 10)
+if not hunt then ctx.status("ScavengerHunt not found") return end
+
+local origin = getHRP().CFrame
+local visited, collected, seen = {}, 0, 0
+
+for pass = 1, 3 do
+local fresh = {}
+for _, it in ipairs(hunt:GetChildren()) do
+if not visited[it] then table.insert(fresh, it) end
+end
+if #fresh == 0 then break end
+ctx.log("pass " .. pass .. ": " .. #fresh .. " new items")
+
+for _, it in ipairs(fresh) do
+if ctx.stopped() then break end
+visited[it] = true
+seen = seen + 1
+local total = math.max(#hunt:GetChildren(), seen)
+ctx.progress(seen - 1, total)
+ctx.status("Scavenger " .. seen .. " / " .. total)
+
+local okp, pivot = pcall(function() return it:GetPivot() end)
+if okp and pivot then
+pcall(function() player:RequestStreamAroundAsync(pivot.Position) end)
+for _ = 1, 6 do
+local hrp = getHRP()
+hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.CFrame = pivot + Vector3.new(0, 4, 0)
+task.wait()
+end
+end
+
+local prompt, trophy
+local t0 = tick()
+repeat
+prompt, trophy = trophyPrompt(it)
+if prompt then break end
+task.wait(0.25)
+until tick() - t0 > 5
+
+if prompt then
+local target = trophy or prompt.Parent
+local cf = target and getCF(target)
+if not cf and prompt.Parent and prompt.Parent:IsA("Attachment") then
+cf = prompt.Parent.WorldCFrame
+end
+if cf then
+for _ = 1, 4 do
+local hrp = getHRP()
+hrp.AssemblyLinearVelocity = Vector3.zero
+hrp.CFrame = cf + Vector3.new(0, 3, 0)
+task.wait()
+end
+end
+if prompt.Enabled then
+pcall(function() prompt.HoldDuration = 0 end)
+task.wait(0.15)
+pcall(fireproximityprompt, prompt)
+collected = collected + 1
+ctx.log("collected " .. it.Name)
+wait2(0.4, 0.8)
+else
+ctx.log(it.Name .. " already collected (prompt is off)")
+end
+else
+ctx.log("no prompt found on " .. it.Name, "warn")
+end
+end
+if ctx.stopped() then break end
+end
+
+pcall(function() getHRP().CFrame = origin end)
+ctx.progress(1, 1)
+ctx.status("Collected " .. collected .. " / " .. seen .. " trophies")
+end
+
+---------------------------------------------------------------------
+-- UI HELPERS
+---------------------------------------------------------------------
+local PUR, PNK, DARK = Color3.fromRGB(139, 92, 246), Color3.fromRGB(217, 70, 239), Color3.fromRGB(76, 29, 149)
+local BG, PANEL, PANEL2, SIDE = Color3.fromRGB(14, 11, 26), Color3.fromRGB(28, 21, 50), Color3.fromRGB(40, 30, 70), Color3.fromRGB(18, 13, 34)
+local TXT, SUB, OFF = Color3.fromRGB(232, 224, 255), Color3.fromRGB(150, 135, 190), Color3.fromRGB(66, 56, 98)
+local GRN, YEL, RED, ORG, GRY = Color3.fromRGB(80, 220, 120), Color3.fromRGB(255, 200, 60), Color3.fromRGB(240, 70, 90), Color3.fromRGB(255, 150, 60), Color3.fromRGB(120, 120, 140)
+local WHITE = Color3.new(1, 1, 1)
+
+local function new(class, props, parent)
+local i = Instance.new(class)
+for k, v in pairs(props) do i[k] = v end
+if parent then i.Parent = parent end
+return i
+end
+local function round(o, r) return new("UICorner", { CornerRadius = UDim.new(0, r) }, o) end
+local function outline(o, c, t, tr)
+return new("UIStroke", { Color = c, Thickness = t, Transparency = tr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+end
+local function grad(o, a, b, r) return new("UIGradient", { Color = ColorSequence.new(a, b), Rotation = r or 0 }, o) end
+local function tw(o, t, p) TS:Create(o, type(t) == "number" and TweenInfo.new(t) or t, p):Play() end
+local function fmt(s) return string.format("%02d:%02d", math.floor(s / 60), s % 60) end
+local function dur(s)
+if s >= 3600 then return math.floor(s / 3600) .. "h" end
+if s >= 60 then return math.floor(s / 60) .. "m" end
+return s .. "s"
+end
+
+local function box(parent, pos, size, color, r, sc)
+local f = new("Frame", { Position = pos, Size = size, BackgroundColor3 = color, BorderSizePixel = 0 }, parent)
+if r then round(f, r) end
+if sc then outline(f, PUR, 1, 0.55) end
+return f
+end
+
+local function text(parent, str, pos, size, ts, col, font, al)
+return new("TextLabel", {
+BackgroundTransparency = 1, Position = pos, Size = size, Text = str, TextSize = ts or 12,
+TextColor3 = col or TXT, Font = font or Enum.Font.GothamMedium,
+TextXAlignment = al or Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+}, parent)
+end
+
+local KIND = {
+primary = { PUR, Color3.fromRGB(167, 139, 250) },
+danger = { Color3.fromRGB(190, 50, 80), Color3.fromRGB(235, 80, 110) },
+ghost = { Color3.fromRGB(58, 46, 102), Color3.fromRGB(84, 68, 140) },
+}
+
+local function button(parent, str, pos, size, kind)
+local c = KIND[kind or "ghost"]
+local b = new("TextButton", {
+Position = pos, Size = size, BackgroundColor3 = c[1], Text = str,
+Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, AutoButtonColor = false,
+}, parent)
+round(b, 9)
+grad(b, WHITE, Color3.fromRGB(175, 175, 175), 90)
+b.MouseEnter:Connect(function() tw(b, 0.15, { BackgroundColor3 = c[2] }) end)
+b.MouseLeave:Connect(function() tw(b, 0.15, { BackgroundColor3 = c[1], Size = size }) end)
+b.MouseButton1Down:Connect(function()
+tw(b, 0.07, { Size = UDim2.new(size.X.Scale, size.X.Offset - 4, size.Y.Scale, size.Y.Offset - 3) })
+end)
+b.MouseButton1Up:Connect(function() tw(b, 0.1, { Size = size }) end)
+return b
+end
+
+local function switch(parent, pos, cb, init)
+local on = init and true or false
+local sw = new("TextButton", {
+Size = UDim2.fromOffset(46, 24), Position = pos, BackgroundColor3 = on and PUR or OFF,
+Text = "", AutoButtonColor = false,
+}, parent)
+round(sw, 12)
+local knob = new("Frame", {
+Size = UDim2.fromOffset(18, 18), Position = on and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3),
+BackgroundColor3 = WHITE, BorderSizePixel = 0,
+}, sw)
+round(knob, 9)
+local api = {}
+function api.set(v)
+if on == v then return end
+on = v
+tw(sw, 0.15, { BackgroundColor3 = on and PUR or OFF })
+tw(knob, 0.15, { Position = on and UDim2.fromOffset(25, 3) or UDim2.fromOffset(3, 3) })
+if cb then cb(on) end
+end
+sw.MouseButton1Click:Connect(function() api.set(not on) end)
+return api
+end
+
+---------------------------------------------------------------------
+-- GUI ROOT, ERRORS, FLOATING BUTTON
+---------------------------------------------------------------------
+local gui = new("ScreenGui", {
+Name = "FZXHubV4", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999,
+}, parentGui)
+
+local conns = {}
+gui.Destroying:Connect(function()
+for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+end)
+local function track(c) table.insert(conns, c) return c end
+
+local errHolder
+showErrorRef = function(where, err)
+local msg = "[FZX ERROR] " .. tostring(where) .. ": " .. tostring(err)
+warn(msg)
+pcall(function()
+if not errHolder then
+errHolder = new("Frame", {
+AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -30),
+Size = UDim2.new(0.9, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+BackgroundTransparency = 1, ZIndex = 300,
+}, gui)
+new("UIListLayout", { Padding = UDim.new(0, 4) }, errHolder)
+end
+local l = new("TextLabel", {
+Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+BackgroundColor3 = Color3.fromRGB(60, 10, 20), BackgroundTransparency = 0.1, BorderSizePixel = 0,
+Font = Enum.Font.Code, Text = msg, TextColor3 = Color3.fromRGB(255, 200, 210),
+TextSize = 12, TextWrapped = true, ZIndex = 301,
+}, errHolder)
+round(l, 8)
+task.delay(40, function() l:Destroy() end)
+end)
+end
+
+local function safe(name, fn)
+local ok, e = pcall(fn)
+if not ok then showErrorRef(name, e) end
+return ok
+end
+
+local toggleWindow = function() end
+local floatGrad
+local frames = 0
+
+safe("floating button", function()
+local fb = new("TextButton", {
+Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0, 14, 0.5, -23), BackgroundColor3 = PUR,
+Text = "FZX", Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = WHITE,
+AutoButtonColor = false, ZIndex = 400,
+}, gui)
+round(fb, 23)
+grad(fb, Color3.fromRGB(190, 150, 255), Color3.fromRGB(100, 50, 200), 90)
+local fs = outline(fb, WHITE, 2, 0.1)
+floatGrad = new("UIGradient", {
+Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, PUR), ColorSequenceKeypoint.new(0.5, PNK), ColorSequenceKeypoint.new(1, PUR),
+}),
+}, fs)
+
+local drag, ds, dp, moved = false, nil, nil, false
+fb.InputBegan:Connect(function(i)
+if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+drag, moved, ds, dp = true, false, i.Position, fb.Position
+i.Changed:Connect(function()
+if i.UserInputState == Enum.UserInputState.End then drag = false end
+end)
+end
+end)
+track(UIS.InputChanged:Connect(function(i)
+if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+local d = i.Position - ds
+if d.Magnitude > 6 then moved = true end
+if moved then
+fb.Position = UDim2.new(dp.X.Scale, dp.X.Offset + d.X, dp.Y.Scale, dp.Y.Offset + d.Y)
+end
+end
+end))
+fb.MouseButton1Click:Connect(function()
+if not moved then toggleWindow() end
+end)
+end)
+
+local glowGrad
+track(RunS.RenderStepped:Connect(function(dt)
+frames = frames + 1
+if floatGrad then floatGrad.Rotation = (floatGrad.Rotation + dt * 70) % 360 end
+if glowGrad then glowGrad.Rotation = (glowGrad.Rotation + dt * 70) % 360 end
+end))
+
+---------------------------------------------------------------------
+-- TOASTS
+---------------------------------------------------------------------
+local toasts = new("Frame", {
+BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 56),
+Size = UDim2.fromOffset(250, 300), ZIndex = 50,
+}, gui)
+new("UIListLayout", { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Right }, toasts)
+
+notify = function(title, msg, color)
+color = color or PUR
+local t = new("Frame", {
+Size = UDim2.fromOffset(250, 50), BackgroundColor3 = PANEL, BackgroundTransparency = 1,
+BorderSizePixel = 0, ZIndex = 50,
+}, toasts)
+round(t, 10)
+local st = outline(t, color, 1.5, 1)
+local a = text(t, title, UDim2.fromOffset(14, 5), UDim2.new(1, -24, 0, 18), 13, TXT, Enum.Font.GothamBold)
+local b = text(t, msg, UDim2.fromOffset(14, 25), UDim2.new(1, -24, 0, 18), 11, SUB, Enum.Font.Gotham)
+a.ZIndex, b.ZIndex = 51, 51
+a.TextTransparency, b.TextTransparency = 1, 1
+tw(t, 0.25, { BackgroundTransparency = 0.05 })
+tw(st, 0.25, { Transparency = 0.2 })
+tw(a, 0.25, { TextTransparency = 0 })
+tw(b, 0.25, { TextTransparency = 0 })
+task.delay(3.5, function()
+tw(t, 0.3, { BackgroundTransparency = 1 })
+tw(st, 0.3, { Transparency = 1 })
+tw(a, 0.3, { TextTransparency = 1 })
+tw(b, 0.3, { TextTransparency = 1 })
+task.wait(0.35)
+t:Destroy()
+end)
+end
+
+---------------------------------------------------------------------
+-- MAIN WINDOW
+---------------------------------------------------------------------
+local WIDTH, HEIGHT, TITLE_H, FOOT_H, SIDE_W = 500, 340, 44, 20, 112
+
+local holder = new("Frame", {
+BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0),
+Position = UDim2.new(0.5, 0, 0.5, -HEIGHT * 0.45 / 1), Size = UDim2.fromOffset(WIDTH, HEIGHT),
+}, gui)
+local uiScale = new("UIScale", { Scale = 0.85 }, holder)
+
+new("ImageLabel", {
+BackgroundTransparency = 1, Image = "rbxassetid://6014261993", ImageColor3 = Color3.new(0, 0, 0),
+ImageTransparency = 0.4, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
+Size = UDim2.new(1, 56, 1, 56), Position = UDim2.fromOffset(-28, -28), ZIndex = 0,
+}, holder)
+
+local main = new("Frame", {
+Size = UDim2.fromScale(1, 1), BackgroundColor3 = BG, BorderSizePixel = 0, ClipsDescendants = true,
+}, holder)
+round(main, 16)
+grad(main, Color3.fromRGB(30, 21, 56), Color3.fromRGB(11, 8, 21), 90)
+local gs = outline(main, WHITE, 2, 0.05)
+glowGrad = new("UIGradient", {
+Color = ColorSequence.new({
+ColorSequenceKeypoint.new(0, PUR), ColorSequenceKeypoint.new(0.4, PNK),
+ColorSequenceKeypoint.new(0.7, Color3.fromRGB(99, 102, 241)), ColorSequenceKeypoint.new(1, PUR),
+}),
+}, gs)
+
+local titleBar = new("Frame", {
+Size = UDim2.new(1, 0, 0, TITLE_H), BackgroundColor3 = WHITE, BorderSizePixel = 0,
+}, main)
+grad(titleBar, PUR, DARK, 0)
+text(titleBar, "FZX BLOX  |  Quest Hub", UDim2.fromOffset(16, 4), UDim2.new(1, -120, 0, 22), 15, WHITE, Enum.Font.GothamBold)
+text(titleBar, "v4.1  |  Auto farm tools", UDim2.fromOffset(16, 25), UDim2.new(1, -120, 0, 14), 10, Color3.fromRGB(225, 215, 255), Enum.Font.Gotham)
+local minBtn = button(titleBar, "-", UDim2.new(1, -74, 0.5, -14), UDim2.fromOffset(28, 28), "ghost")
+local closeBtn = button(titleBar, "X", UDim2.new(1, -40, 0.5, -14), UDim2.fromOffset(28, 28), "danger")
+
+local body = new("Frame", {
+BackgroundTransparency = 1, Position = UDim2.fromOffset(0, TITLE_H),
+Size = UDim2.new(1, 0, 1, -(TITLE_H + FOOT_H)),
+}, main)
+
+local footer = box(main, UDim2.new(0, 0, 1, -FOOT_H), UDim2.new(1, 0, 0, FOOT_H), Color3.fromRGB(9, 7, 18))
+local fpsLabel = text(footer, "FPS --   |   Ping -- ms", UDim2.fromOffset(12, 0), UDim2.new(0.6, 0, 1, 0), 10, SUB, Enum.Font.Code)
+local clockLabel = text(footer, "", UDim2.new(0.6, 0, 0, 0), UDim2.new(0.4, -12, 1, 0), 10, SUB, Enum.Font.Code, Enum.TextXAlignment.Right)
+task.spawn(function()
+while gui.Parent do
+local fps = frames
+frames = 0
+local ping = "--"
+pcall(function() ping = tostring(math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())) end)
+fpsLabel.Text = "FPS " .. fps .. "   |   Ping " .. ping .. " ms"
+clockLabel.Text = os.date("%H:%M:%S")
+task.wait(1)
+end
+end)
+
+local sidebar = box(body, UDim2.new(0, 0, 0, 0), UDim2.new(0, SIDE_W, 1, 0), SIDE)
+text(sidebar, "Made by FZX BLOX", UDim2.new(0, 0, 1, -18), UDim2.new(1, 0, 0, 16), 10, SUB, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+
+---------------------------------------------------------------------
+-- TABS
+---------------------------------------------------------------------
+local tabs = {}
+
+local function selectTab(t)
+for _, o in ipairs(tabs) do
+local sel = (o == t)
+o.bar.Visible = sel
+tw(o.btn, 0.15, { BackgroundColor3 = sel and PANEL2 or SIDE, TextColor3 = sel and WHITE or SUB })
+if sel then
+o.page.Visible = true
+o.page.Position = o.base + UDim2.fromOffset(14, 0)
+tw(o.page, 0.25, { Position = o.base })
+else
+o.page.Visible = false
+end
+end
+end
+
+local function newTab(name)
+local idx = #tabs + 1
+local btn = new("TextButton", {
+Position = UDim2.fromOffset(8, 8 + (idx - 1) * 32), Size = UDim2.new(1, -16, 0, 28),
+BackgroundColor3 = SIDE, Text = name, Font = Enum.Font.GothamBold, TextSize = 12,
+TextColor3 = SUB, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false,
+}, sidebar)
+round(btn, 9)
+new("UIPadding", { PaddingLeft = UDim.new(0, 16) }, btn)
+local bar = box(btn, UDim2.new(0, 4, 0.5, -8), UDim2.new(0, 3, 0, 16), PNK, 2)
+bar.Visible = false
+local base = UDim2.fromOffset(SIDE_W + 8, 8)
+local page = new("Frame", {
+BackgroundTransparency = 1, Position = base, Size = UDim2.new(1, -(SIDE_W + 16), 1, -16), Visible = false,
+}, body)
+local t = { btn = btn, page = page, bar = bar, base = base }
+tabs[idx] = t
+btn.MouseButton1Click:Connect(function() selectTab(t) end)
+return t
+end
+
+local dashTab = newTab("Dashboard")
+
+---------------------------------------------------------------------
+-- QUEST PAGE BUILDER
+---------------------------------------------------------------------
+local quests = {}
+local stats = { runs = 0, start = tick() }
+
+local function buildQuest(cfg)
+local tab = newTab(cfg.tab)
+local page = tab.page
+local st = { running = false, loop = false, loopRunning = false, stop = false, runs = 0, interval = cfg.interval, delay = nil, quiet = false }
+local obj = { cfg = cfg, tab = tab, state = st, listeners = {} }
+local function emit(k, a) for _, l in ipairs(obj.listeners) do l(k, a) end end
+
+text(page, cfg.title, UDim2.fromOffset(2, 0), UDim2.new(1, 0, 0, 20), 15, Color3.fromRGB(196, 167, 255), Enum.Font.GothamBold)
+text(page, cfg.info, UDim2.fromOffset(2, 21), UDim2.new(1, 0, 0, 14), 10, SUB, Enum.Font.Gotham)
+
+-- status card
+local card = box(page, UDim2.fromOffset(0, 40), UDim2.new(1, 0, 0, 62), PANEL, 12, true)
+local dot = box(card, UDim2.fromOffset(12, 12), UDim2.fromOffset(10, 10), GRY, 5)
+local statusL = text(card, "Idle", UDim2.fromOffset(30, 7), UDim2.new(1, -86, 0, 20), 12, TXT)
+local pctL = text(card, "0%", UDim2.new(1, -54, 0, 7), UDim2.fromOffset(42, 20), 12, Color3.fromRGB(196, 167, 255), Enum.Font.GothamBold, Enum.TextXAlignment.Right)
+local barBg = box(card, UDim2.fromOffset(12, 34), UDim2.new(1, -24, 0, 8), Color3.fromRGB(18, 13, 34), 4)
+local fill = box(barBg, UDim2.new(0, 0, 0, 0), UDim2.new(0, 0, 1, 0), WHITE, 4)
+grad(fill, PUR, PNK, 0)
+local elapsedL = text(card, "Ready", UDim2.fromOffset(12, 46), UDim2.new(1, -24, 0, 12), 10, SUB, Enum.Font.Code)
+
+local function setStatus(t) statusL.Text = t emit("status", t) end
+local function setDot(c) tw(dot, 0.15, { BackgroundColor3 = c }) emit("dot", c) end
+local function setProgress(cur, total)
+local p = (total and total > 0) and math.clamp(cur / total, 0, 1) or 0
+tw(fill, 0.2, { Size = UDim2.new(p, 0, 1, 0) })
+pctL.Text = math.floor(p * 100 + 0.5) .. "%"
+emit("pct", p)
+end
+
+local startBtn = button(page, cfg.button, UDim2.fromOffset(0, 110), UDim2.new(1, -76, 0, 36), "primary")
+local stopBtn = button(page, "STOP", UDim2.new(1, -68, 0, 110), UDim2.fromOffset(68, 36), "danger")
+startBtn.TextSize = 13
+
+-- loop row
+local row = box(page, UDim2.fromOffset(0, 154), UDim2.new(1, 0, 0, 44), PANEL, 12, true)
+text(row, cfg.toggle, UDim2.fromOffset(12, 5), UDim2.new(1, -190, 0, 18), 12, TXT)
+local subL = text(row, "Off", UDim2.fromOffset(12, 23), UDim2.new(1, -190, 0, 14), 10, SUB, Enum.Font.Gotham)
+
+if cfg.adjustable then
+local mb = button(row, "-", UDim2.new(1, -156, 0.5, -12), UDim2.fromOffset(24, 24), "ghost")
+local pb = button(row, "+", UDim2.new(1, -84, 0.5, -12), UDim2.fromOffset(24, 24), "ghost")
+local il = text(row, dur(st.interval), UDim2.new(1, -132, 0.5, -12), UDim2.fromOffset(48, 24), 11, TXT, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+local function step(d)
+st.interval = math.clamp(st.interval + d * (cfg.step or 5), cfg.min or 5, cfg.max or 600)
+il.Text = dur(st.interval)
+end
+mb.MouseButton1Click:Connect(function() step(-1) end)
+pb.MouseButton1Click:Connect(function() step(1) end)
+else
+text(row, "Every " .. dur(cfg.interval), UDim2.new(1, -156, 0.5, -12), UDim2.fromOffset(96, 24), 11, SUB, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+end
+
+local runsL = text(page, "Runs: 0", UDim2.fromOffset(2, 204), UDim2.new(1, 0, 0, 16), 10, SUB, Enum.Font.Gotham)
+
+local ctx = {
+status = setStatus,
+progress = setProgress,
+stopped = function() return st.stop end,
+log = function(m, l) log("[" .. cfg.tab .. "] " .. m, l) end,
+setDelay = function(s) st.delay = s end,
+setQuiet = function() st.quiet = true end,
+}
+
+local sw
+
+local function execute()
+if st.running then return false end
+st.running, st.stop, st.delay, st.quiet = true, false, nil, false
+startBtn.Text = "RUNNING..."
+setDot(YEL)
+setProgress(0, 1)
+log("[" .. cfg.tab .. "] started")
+
+local t0 = tick()
+task.spawn(function()
+while st.running and gui.Parent do
+elapsedL.Text = "Elapsed " .. fmt(math.floor(tick() - t0))
+task.wait(0.5)
+end
+end)
+
+local ok, err = pcall(cfg.run, ctx)
+local took = math.floor(tick() - t0)
+elapsedL.Text = "Took " .. fmt(took)
+
+if st.stop then
+setStatus("Stopped") setDot(ORG)
+log("[" .. cfg.tab .. "] stopped", "warn")
+elseif ok and st.quiet then
+setProgress(0, 1) setDot(ORG)
+elseif ok then
+setProgress(1, 1) setDot(GRN)
+st.runs = st.runs + 1
+stats.runs = stats.runs + 1
+runsL.Text = "Runs: " .. st.runs .. "   |   Last: " .. os.date("%H:%M:%S") .. "   |   Took " .. fmt(took)
+notify(cfg.title, "Finished successfully", GRN)
+log("[" .. cfg.tab .. "] finished in " .. fmt(took), "ok")
+else
+setStatus("Error: " .. tostring(err)) setDot(RED)
+notify(cfg.title, "Error, check the Log tab", RED)
+log("[" .. cfg.tab .. "] ERROR: " .. tostring(err), "err")
+end
+
+st.running = false
+startBtn.Text = cfg.button
+return ok
+end
+
+startBtn.MouseButton1Click:Connect(function() task.spawn(execute) end)
+
+local function stop()
+st.stop = true
+if sw then sw.set(false) end
+end
+stopBtn.MouseButton1Click:Connect(stop)
+
+sw = switch(row, UDim2.new(1, -58, 0.5, -12), function(on)
+st.loop = on
+if not on then subL.Text = "Off" return end
+if st.loopRunning then return end
+st.loopRunning = true
+task.spawn(function()
+while st.loop and gui.Parent do
+execute()
+for s = st.delay or st.interval, 1, -1 do
+if not st.loop or not gui.Parent then break end
+subL.Text = "Next run in " .. fmt(s)
+task.wait(1)
+end
+end
+st.loopRunning = false
+subL.Text = "Off"
+end)
+end)
+
+obj.execute, obj.stop = execute, stop
+table.insert(quests, obj)
+return obj
+end
+
+safe("Flight tab", function()
+buildQuest({ tab = "Flight Trial", title = "Flight Trial", info = "8 waypoints, start, rings 1 to 14, then finish.",
+button = "START AUTO FINISH", toggle = "Auto Loop", interval = 5, adjustable = true, min = 5, max = 600, step = 5, run = runFlight })
+end)
+safe("UGC tab", function()
+buildQuest({ tab = "UGC Claim", title = "UGC Pedestals", info = "Goes to each pedestal and presses Claim when ready.",
+button = "CLAIM NOW", toggle = "Auto Claim", interval = 10, adjustable = true, min = 5, max = 600, step = 5, run = runUGC })
+end)
+safe("Obby tab", function()
+buildQuest({ tab = "Obby", title = "Obby", info = "Start, Checkpoint 1 to 3, then Finish.",
+button = "AUTO FINISH OBBY", toggle = "Auto Loop", interval = 5, adjustable = true, min = 5, max = 600, step = 5, run = runObby })
+end)
+safe("Gift tab", function()
+buildQuest({ tab = "Claim Gift", title = "Claim Gift", info = "Presses HubLever.BrickA, claims (5 tries), repeats every 1 hour.",
+button = "CLAIM GIFT NOW", toggle = "Auto Claim (1 hour)", interval = 3600, run = runGift })
+end)
+safe("Scavenger tab", function()
+buildQuest({ tab = "Scavenger", title = "Scavenger Hunt", info = "Collects every trophy and loads the whole map.",
+button = "COLLECT ALL", toggle = "Auto Collect", interval = 60, adjustable = true, min = 60, max = 3600, step = 60, run = runScavenger })
+end)
+
+---------------------------------------------------------------------
+-- LOG TAB
+---------------------------------------------------------------------
+local logTab = newTab("Log")
+local logLines = {}
+safe("Log tab", function()
+local page = logTab.page
+text(page, "Activity Log", UDim2.fromOffset(2, 0), UDim2.new(1, -150, 0, 24), 15, Color3.fromRGB(196, 167, 255), Enum.Font.GothamBold)
+local copyB = button(page, "COPY", UDim2.new(1, -140, 0, 0), UDim2.fromOffset(64, 24), "ghost")
+local clearB = button(page, "CLEAR", UDim2.new(1, -70, 0, 0), UDim2.fromOffset(64, 24), "ghost")
+
+local sc = box(page, UDim2.fromOffset(0, 30), UDim2.new(1, 0, 0, 30), PANEL, 10)
+local statsL = text(sc, "Uptime 00:00:00   |   Total runs 0", UDim2.fromOffset(12, 0), UDim2.new(1, -24, 1, 0), 11, TXT)
+
+local list = new("ScrollingFrame", {
+Position = UDim2.fromOffset(0, 68), Size = UDim2.new(1, 0, 1, -68), BackgroundColor3 = Color3.fromRGB(16, 12, 30),
+BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, page)
+round(list, 10)
+new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, list)
+
+local colors = { info = Color3.fromRGB(200, 190, 235), ok = GRN, warn = YEL, err = RED }
+local n = 0
+log = function(msg, lvl)
+print("FZX:", msg)
+n = n + 1
+local line = os.date("%H:%M:%S") .. "  " .. tostring(msg)
+table.insert(logLines, line)
+if #logLines > 200 then table.remove(logLines, 1) end
+new("TextLabel", {
+BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y,
+Font = Enum.Font.Code, Text = line, TextColor3 = colors[lvl or "info"] or colors.info,
+TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = n,
+}, list)
+local kids = {}
+for _, c in ipairs(list:GetChildren()) do
+if c:IsA("TextLabel") then table.insert(kids, c) end
+end
+if #kids > 80 then kids[1]:Destroy() end
+task.defer(function() list.CanvasPosition = Vector2.new(0, list.AbsoluteCanvasSize.Y) end)
+end
+
+clearB.MouseButton1Click:Connect(function()
+logLines = {}
+for _, c in ipairs(list:GetChildren()) do
+if c:IsA("TextLabel") then c:Destroy() end
+end
+end)
+copyB.MouseButton1Click:Connect(function()
+local clip = setclipboard or toclipboard
+if clip then
+clip(table.concat(logLines, "\n"))
+notify("Log copied", "Paste it anywhere.", GRN)
+else
+notify("Copy not supported", "Your executor has no clipboard.", YEL)
+end
+end)
+
+task.spawn(function()
+while gui.Parent do
+local s = math.floor(tick() - stats.start)
+statsL.Text = string.format("Uptime %02d:%02d:%02d   |   Total runs %d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60, stats.runs)
+task.wait(1)
+end
+end)
+end)
+
+---------------------------------------------------------------------
+-- DASHBOARD
+---------------------------------------------------------------------
+local queueSel = {}
+local queueBusy, queueCancel = false, false
+
+safe("Dashboard", function()
+local page = dashTab.page
+text(page, "Welcome, " .. player.DisplayName, UDim2.fromOffset(2, 0), UDim2.new(1, -150, 0, 20), 15, Color3.fromRGB(196, 167, 255), Enum.Font.GothamBold)
+local upL = text(page, "", UDim2.new(1, -170, 0, 2), UDim2.fromOffset(170, 18), 10, SUB, Enum.Font.Code, Enum.TextXAlignment.Right)
+task.spawn(function()
+while gui.Parent do
+local s = math.floor(tick() - stats.start)
+upL.Text = string.format("Up %02d:%02d:%02d | Runs %d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60, stats.runs)
+task.wait(1)
+end
+end)
+
+local CW = 181
+local function miniCard(q, x, y)
+queueSel[q.cfg.tab] = true
+local c = new("TextButton", {
+Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(CW, 52), BackgroundColor3 = PANEL,
+Text = "", AutoButtonColor = false,
+}, page)
+round(c, 12)
+outline(c, PUR, 1, 0.65)
+text(c, q.cfg.title, UDim2.fromOffset(10, 4), UDim2.new(1, -76, 0, 16), 12, TXT, Enum.Font.GothamBold)
+local dd = box(c, UDim2.fromOffset(10, 27), UDim2.fromOffset(8, 8), GRY, 4)
+local stl = text(c, "Idle", UDim2.fromOffset(24, 22), UDim2.new(1, -34, 0, 18), 10, SUB, Enum.Font.Gotham)
+local bg = box(c, UDim2.fromOffset(10, 41), UDim2.new(1, -20, 0, 5), Color3.fromRGB(18, 13, 34), 3)
+local cf = box(bg, UDim2.new(0, 0, 0, 0), UDim2.new(0, 0, 1, 0), WHITE, 3)
+grad(cf, PUR, PNK, 0)
+switch(c, UDim2.new(1, -54, 0, 3), function(on) queueSel[q.cfg.tab] = on end, true)
+c.MouseButton1Click:Connect(function() selectTab(q.tab) end)
+q.listeners[#q.listeners + 1] = function(k, a)
+if k == "status" then stl.Text = a
+elseif k == "dot" then tw(dd, 0.15, { BackgroundColor3 = a })
+elseif k == "pct" then tw(cf, 0.2, { Size = UDim2.new(a, 0, 1, 0) }) end
+end
+end
+
+for i, q in ipairs(quests) do
+miniCard(q, ((i - 1) % 2) * (CW + 8), 26 + math.floor((i - 1) / 2) * 58)
+end
+
+local qy = 26 + math.ceil(#quests / 2) * 58 + 2
+local runQ = button(page, "RUN QUEUE", UDim2.fromOffset(0, qy), UDim2.new(1, -96, 0, 32), "primary")
+local stopAll = button(page, "STOP ALL", UDim2.new(1, -88, 0, qy), UDim2.fromOffset(88, 32), "danger")
+local qL = text(page, "Queue runs the selected quests one by one.", UDim2.fromOffset(2, qy + 36), UDim2.new(1, 0, 0, 14), 10, SUB, Enum.Font.Gotham)
+
+runQ.MouseButton1Click:Connect(function()
+if queueBusy then return end
+local list = {}
+for _, q in ipairs(quests) do
+if queueSel[q.cfg.tab] then table.insert(list, q) end
+end
+if #list == 0 then notify("Queue", "Turn on QUEUE for at least one quest.", YEL) return end
+queueBusy, queueCancel = true, false
+log("queue started: " .. #list .. " quests")
+task.spawn(function()
+for i, q in ipairs(list) do
+if queueCancel then break end
+qL.Text = string.format("Queue %d / %d: %s", i, #list, q.cfg.title)
+q.execute()
+wait2(0.5, 1.0)
+end
+qL.Text = queueCancel and "Queue stopped" or "Queue finished"
+notify("Queue", queueCancel and "Stopped" or "Finished all quests", queueCancel and ORG or GRN)
+log("queue " .. (queueCancel and "stopped" or "finished"), queueCancel and "warn" or "ok")
+queueBusy = false
+end)
+end)
+
+stopAll.MouseButton1Click:Connect(function()
+queueCancel = true
+for _, q in ipairs(quests) do q.stop() end
+qL.Text = "Stopping everything..."
+end)
+end)
+
+---------------------------------------------------------------------
+-- WINDOW BEHAVIOR
+---------------------------------------------------------------------
+local visible, minimized = true, false
+
+local function setVisible(v)
+visible = v
+if v then
+holder.Visible = true
+uiScale.Scale = 0.85
+tw(uiScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+else
+tw(uiScale, 0.15, { Scale = 0.85 })
+task.delay(0.16, function() if not visible then holder.Visible = false end end)
+end
+end
+toggleWindow = function() setVisible(not visible) end
+
+minBtn.MouseButton1Click:Connect(function()
+minimized = not minimized
+body.Visible, footer.Visible = not minimized, not minimized
+tw(holder, 0.25, { Size = minimized and UDim2.fromOffset(WIDTH, TITLE_H) or UDim2.fromOffset(WIDTH, HEIGHT) })
+minBtn.Text = minimized and "+" or "-"
+end)
+closeBtn.MouseButton1Click:Connect(function() gui:Destroy() end)
+
+track(UIS.InputBegan:Connect(function(i, p)
+if not p and i.KeyCode == Enum.KeyCode.RightShift then toggleWindow() end
+end))
+
+do
+local drag, ds, sp
+titleBar.InputBegan:Connect(function(i)
+if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+drag, ds, sp = true, i.Position, holder.Position
+i.Changed:Connect(function()
+if i.UserInputState == Enum.UserInputState.End then drag = false end
+end)
+end
+end)
+track(UIS.InputChanged:Connect(function(i)
+if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+local d = i.Position - ds
+holder.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+end
+end))
+end
+
+safe("first tab", function() selectTab(dashTab) end)
+tw(uiScale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+log("FZX Quest Hub v4.1 loaded", "ok")
+notify("FZX BLOX Quest Hub", "Loaded. Pick a tab or run the queue.", PUR)
+
+end -- runHub
+
+local ok, err = xpcall(runHub, function(e) return tostring(e) end)
+if not ok then showErrorRef("startup", err) end
